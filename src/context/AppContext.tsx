@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useMemo, useState } from 'react';
 import { AuthSession, Course, DemoAccount, RecordedAsset, SecurityLog, Submission, User, UserRole } from '../types';
 import { mockCourses, mockCurrentUser, mockSecurityLogs, mockStudioAssets, mockSubmissions } from '../data/mockData';
+import { authApi } from '../services/apiClient';
 import confetti from 'canvas-confetti';
 
 interface AppContextType {
@@ -9,8 +10,8 @@ interface AppContextType {
   authSession: AuthSession;
   demoAccounts: DemoAccount[];
   isAuthenticated: boolean;
-  login: (email: string, password: string) => { ok: boolean; message: string };
-  loginAsDemo: (role: UserRole) => void;
+  login: (email: string, password: string) => Promise<{ ok: boolean; message: string }>;
+  loginAsDemo: (role: UserRole) => Promise<void>;
   logout: () => void;
   setUserRole: (role: UserRole) => void;
   canAccessPage: (page: string, role?: UserRole | null) => boolean;
@@ -129,6 +130,9 @@ const defaultSession: AuthSession = {
   role: null,
   loginAt: null,
   expiresAt: null,
+  accessToken: null,
+  refreshToken: null,
+  sessionId: null,
 };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -172,27 +176,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const loginAsDemo = (role: UserRole) => {
-    const demoUser = demoUsers.find((u) => u.role === role) || demoUsers[0];
+  const loginAsDemo = async (role: UserRole) => {
+    const account = demoAccounts.find((acc) => acc.role === role) || demoAccounts[0];
+    await login(account.email, account.password);
+  };
+
+  const persistJwtSession = (apiUser: { id: string; role: UserRole }, accessToken?: string, refreshToken?: string, sessionId?: string) => {
     const now = new Date();
     persistSession({
       status: 'authenticated',
-      userId: demoUser.id,
-      role,
+      userId: apiUser.id,
+      role: apiUser.role,
       loginAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + 1000 * 60 * 60 * 8).toISOString(),
+      accessToken: accessToken || null,
+      refreshToken: refreshToken || null,
+      sessionId: sessionId || null,
+      authProvider: accessToken ? 'jwt_api' : 'local_demo',
     });
-    if (role === 'student') setCurrentPage('student-dashboard');
-    if (role === 'teacher') setCurrentPage('teacher-dashboard');
-    if (role === 'admin') setCurrentPage('admin-dashboard');
+    if (apiUser.role === 'student') setCurrentPage('student-dashboard');
+    if (apiUser.role === 'teacher') setCurrentPage('teacher-dashboard');
+    if (apiUser.role === 'admin') setCurrentPage('admin-dashboard');
     triggerConfetti();
   };
 
-  const login = (email: string, password: string) => {
-    const account = demoAccounts.find((acc) => acc.email.toLowerCase() === email.trim().toLowerCase() && acc.password === password);
-    if (!account) return { ok: false, message: 'Invalid demo credentials. Use demo123 or quick login buttons.' };
-    loginAsDemo(account.role);
-    return { ok: true, message: `Logged in as ${account.role}` };
+  const login = async (email: string, password: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    try {
+      const response = await authApi.login(normalizedEmail, password);
+      if (response.ok && response.user) {
+        persistJwtSession({ id: response.user.id, role: response.user.role }, response.accessToken, response.refreshToken, response.sessionId);
+        return { ok: true, message: `JWT login successful as ${response.user.role}` };
+      }
+      return { ok: false, message: response.message || 'Login failed' };
+    } catch (error) {
+      // Local/Vite preview fallback. On Vercel this path uses real /api/auth/login JWT endpoint.
+      const account = demoAccounts.find((acc) => acc.email.toLowerCase() === normalizedEmail && acc.password === password);
+      if (!account) return { ok: false, message: 'Invalid credentials. API unavailable and no local fallback matched.' };
+      const demoUser = demoUsers.find((u) => u.role === account.role) || demoUsers[0];
+      persistJwtSession({ id: demoUser.id, role: demoUser.role });
+      return { ok: true, message: `Local fallback login as ${account.role}. Vercel deployment will use JWT API.` };
+    }
   };
 
   const logout = () => {

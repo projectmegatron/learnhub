@@ -27,6 +27,10 @@ export interface AuthSession {
   role: UserRole | null;
   loginAt: string | null;
   expiresAt: string | null;
+  accessToken?: string | null;
+  refreshToken?: string | null;
+  sessionId?: string | null;
+  authProvider?: 'jwt_api' | 'local_demo';
 }
 
 export interface DemoAccount {

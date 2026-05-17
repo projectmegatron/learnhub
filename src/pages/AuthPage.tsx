@@ -21,19 +21,25 @@ const roleGradient: Record<UserRole, string> = {
 };
 
 export const AuthPage: React.FC<AuthPageProps> = ({ intendedPage, intendedRole }) => {
-  const { login, loginAsDemo, demoAccounts, setCurrentPage } = useApp();
+  const { login, demoAccounts, setCurrentPage } = useApp();
   const [email, setEmail] = useState('student@learnhub.test');
   const [password, setPassword] = useState('demo123');
   const [message, setMessage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const handleDemoClick = (account: DemoAccount) => {
-    loginAsDemo(account.role);
+  const handleDemoClick = async (account: DemoAccount) => {
+    setLoading(true);
+    const result = await login(account.email, account.password);
+    setMessage(result.message);
+    setLoading(false);
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const result = login(email, password);
+    setLoading(true);
+    const result = await login(email, password);
     setMessage(result.message);
+    setLoading(false);
   };
 
   const recommended = intendedRole ? demoAccounts.find((account) => account.role === intendedRole) : null;
@@ -44,13 +50,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({ intendedPage, intendedRole }
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 sm:p-10 space-y-8 shadow-2xl">
           <div className="space-y-3">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 text-xs font-bold">
-              <KeyRound className="w-4 h-4" /> Secure Demo Authentication
+              <KeyRound className="w-4 h-4" /> JWT Authentication + RBAC
             </span>
             <h1 className="text-3xl sm:text-5xl font-black text-white leading-tight">
               Login করে আপনার সঠিক journey শুরু করুন
             </h1>
             <p className="text-sm text-slate-300 leading-relaxed">
-              এখন থেকে Student, Teacher এবং Admin আলাদা RBAC guard দিয়ে protected। যে role দিয়ে login করবেন, শুধু সেই role-এর dashboard, কাজ ও permissions দেখা যাবে।
+              এখন Student, Teacher এবং Admin আলাদা RBAC guard দিয়ে protected। Vercel deployment-এ /api/auth/login থেকে JWT access token/refresh token issue হবে; local preview-তে fallback demo চলবে।
             </p>
             {intendedPage && (
               <div className="bg-amber-950/40 border border-amber-800/70 rounded-2xl p-4 text-xs text-amber-200">
@@ -79,13 +85,13 @@ export const AuthPage: React.FC<AuthPageProps> = ({ intendedPage, intendedRole }
               />
             </div>
             <button type="submit" className="w-full py-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-bold shadow-xl shadow-indigo-500/25 flex items-center justify-center gap-2">
-              <UserRoundCheck className="w-5 h-5" /> Login
+              <UserRoundCheck className="w-5 h-5" /> {loading ? 'Logging in...' : 'Login with JWT'}
             </button>
             {message && <p className="text-xs text-amber-300 bg-amber-950/40 border border-amber-800 rounded-xl px-4 py-3">{message}</p>}
           </form>
 
           <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 text-xs text-slate-400 space-y-1 font-mono">
-            <p className="text-slate-200 font-bold">Demo Credentials</p>
+            <p className="text-slate-200 font-bold">Seeded JWT Credentials</p>
             <p>student@learnhub.test / demo123</p>
             <p>teacher@learnhub.test / demo123</p>
             <p>admin@learnhub.test / demo123</p>
@@ -106,6 +112,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ intendedPage, intendedRole }
           {demoAccounts.map((account) => (
             <button
               key={account.role}
+              disabled={loading}
               onClick={() => handleDemoClick(account)}
               className="w-full text-left bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-indigo-500/40 rounded-3xl p-6 transition-all shadow-xl group"
             >
@@ -116,7 +123,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ intendedPage, intendedRole }
                 <div className="flex-1 space-y-2">
                   <div className="flex items-center justify-between gap-3">
                     <h3 className="text-lg font-black text-white">{account.label}</h3>
-                    <span className="text-[10px] uppercase tracking-wider font-mono text-slate-400 border border-slate-700 rounded-full px-2 py-1">{account.role}</span>
+                    <span className="text-[10px] uppercase tracking-wider font-mono text-emerald-300 border border-emerald-700/60 rounded-full px-2 py-1">JWT {account.role}</span>
                   </div>
                   <p className="text-xs text-slate-400 leading-relaxed">{account.description}</p>
                   <p className="text-[11px] text-indigo-300 font-mono">{account.email} / {account.password}</p>
