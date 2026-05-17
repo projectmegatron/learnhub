@@ -1,4 +1,4 @@
-import { createUser, findUserByEmail, publicUser } from '../_lib/database';
+import { createUser, findUserByEmail, publicUser, storageMode } from '../_lib/database';
 import { hashPassword, issueTokens } from '../_lib/auth';
 import { getBody, json, methodNotAllowed } from '../_lib/response';
 
@@ -10,9 +10,9 @@ export default async function handler(req: any, res: any) {
   const phone = String(body.phone || '').trim();
   const password = String(body.password || '');
   if (!name || !email || !phone || password.length < 6) return json(res, 400, { ok: false, message: 'Name, email, phone and 6+ char password required' });
-  if (findUserByEmail(email)) return json(res, 409, { ok: false, message: 'Email already registered' });
+  if (await findUserByEmail(email)) return json(res, 409, { ok: false, message: 'Email already registered' });
   const passwordHash = await hashPassword(password);
-  const user = createUser({ name, email, phone, passwordHash });
+  const user = await createUser({ name, email, phone, passwordHash });
   const tokens = issueTokens(user);
-  return json(res, 201, { ok: true, user: publicUser(user), ...tokens });
+  return json(res, 201, { ok: true, user: publicUser(user), storageMode: storageMode(), ...tokens });
 }

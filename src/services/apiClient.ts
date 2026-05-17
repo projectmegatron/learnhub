@@ -10,6 +10,7 @@ interface LoginResponse {
   refreshToken?: string;
   sessionId?: string;
   expiresIn?: string;
+  storageMode?: 'supabase_persistent' | 'memory_fallback';
 }
 
 const readToken = () => {
@@ -46,11 +47,26 @@ export const authApi = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  refresh: (refreshToken: string) =>
+    apiRequest<LoginResponse>('/api/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    }),
 };
 
 export const lmsApi = {
   listCourses: () => apiRequest('/api/courses'),
   createCourse: (input: unknown) => apiRequest('/api/courses', { method: 'POST', body: JSON.stringify(input) }),
+  approveCourse: (courseId: string, status: 'approved' | 'rejected' | 'pending_review' = 'approved') =>
+    apiRequest(`/api/courses/${courseId}/approve`, { method: 'POST', body: JSON.stringify({ status }) }),
+  enroll: (courseId: string, input: { method?: string; trxId?: string } = {}) =>
+    apiRequest(`/api/courses/${courseId}/enroll`, { method: 'POST', body: JSON.stringify(input) }),
+  submitPayment: (input: { courseId: string; method: string; trxId: string }) =>
+    apiRequest('/api/payments', { method: 'POST', body: JSON.stringify(input) }),
+  listPayments: () => apiRequest('/api/payments'),
+  verifyPayment: (paymentId: string, status: 'verified' | 'rejected') =>
+    apiRequest('/api/payments/verify', { method: 'POST', body: JSON.stringify({ paymentId, status }) }),
+  listSubmissions: () => apiRequest('/api/submissions'),
   submitAssignment: (input: unknown) => apiRequest('/api/submissions', { method: 'POST', body: JSON.stringify(input) }),
   gradeSubmission: (input: unknown) => apiRequest('/api/submissions/grade', { method: 'POST', body: JSON.stringify(input) }),
   adminDashboard: () => apiRequest('/api/admin/dashboard'),

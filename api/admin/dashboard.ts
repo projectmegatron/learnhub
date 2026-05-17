@@ -1,26 +1,29 @@
-import { courses, payments, submissions, users } from '../_lib/database';
+import { getAdminSummary, listCourses, listPayments, listSubmissions, storageMode } from '../_lib/database';
 import { requireAuth } from '../_lib/auth';
 import { json, methodNotAllowed } from '../_lib/response';
 
-export default function handler(req: any, res: any) {
+export default async function handler(req: any, res: any) {
   if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
-  const auth = requireAuth(req, res, ['admin']);
+  const auth = await requireAuth(req, res, ['admin']);
   if (!auth) return;
+  const [summary, courses, payments, submissions] = await Promise.all([
+    getAdminSummary(),
+    listCourses(true),
+    listPayments(),
+    listSubmissions('admin', auth.user.id),
+  ]);
   return json(res, 200, {
     ok: true,
-    metrics: {
-      totalUsers: users.length,
-      students: users.filter((u) => u.role === 'student').length,
-      teachers: users.filter((u) => u.role === 'teacher').length,
-      approvedCourses: courses.filter((c) => c.status === 'approved').length,
-      pendingCourses: courses.filter((c) => c.status === 'pending_review').length,
-      pendingPayments: payments.filter((p) => p.status === 'pending').length,
-      pendingSubmissions: submissions.filter((s) => s.status === 'pending').length,
+    storageMode: storageMode(),
+    summary,
+    reviewQueue: {
+      pendingCourses: courses.filter((c) => c.status === 'pending_review'),
+      pendingPayments: payments.filter((p) => p.status === 'pending'),
+      pendingSubmissions: submissions.filter((s) => s.status === 'pending'),
     },
     alerts: [
-      { type: 'copyright', severity: 'warning', message: 'Uploaded PDF should be source-checked before MCQ generation.' },
-      { type: 'fraud', severity: 'danger', message: 'Block same account on more than 2 devices until verified.' },
-      { type: 'quality', severity: 'info', message: 'First module free preview must include clear learning outcome and MCQ.' },
+      { type: 'copyright', severity: 'high', message: 'Run copyright scan before publishing uploaded course videos.' },
+      { type: 'fraud', severity: 'medium', message: 'Verify repeated device/IP use before approving suspicious payments.' },
     ],
   });
 }

@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import jwt, { SignOptions } from 'jsonwebtoken';
 import { AuthClaims, UserRole } from './types';
 import { findUserById, publicUser } from './database';
 import { json } from './response';
@@ -10,7 +10,6 @@ const REFRESH_EXPIRES_IN = process.env.JWT_REFRESH_EXPIRES_IN || '30d';
 const getSecret = () => {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 32) {
-    // Safe fallback for local demo only. Production must set JWT_SECRET in Vercel/Supabase/VPS env.
     return 'learnhub-local-development-secret-change-before-production-32chars';
   }
   return secret;
@@ -22,8 +21,10 @@ export const verifyPassword = (password: string, hash: string) => bcrypt.compare
 export const issueTokens = (user: { id: string; role: UserRole; permissions: any[] }) => {
   const sessionId = `sess_${Date.now()}_${Math.random().toString(36).slice(2)}`;
   const base = { sub: user.id, role: user.role, permissions: user.permissions, sessionId };
-  const accessToken = jwt.sign({ ...base, tokenType: 'access' }, getSecret(), { expiresIn: ACCESS_EXPIRES_IN });
-  const refreshToken = jwt.sign({ ...base, tokenType: 'refresh' }, getSecret(), { expiresIn: REFRESH_EXPIRES_IN });
+  const accessOptions: SignOptions = { expiresIn: ACCESS_EXPIRES_IN as SignOptions['expiresIn'] };
+  const refreshOptions: SignOptions = { expiresIn: REFRESH_EXPIRES_IN as SignOptions['expiresIn'] };
+  const accessToken = jwt.sign({ ...base, tokenType: 'access' }, getSecret(), accessOptions);
+  const refreshToken = jwt.sign({ ...base, tokenType: 'refresh' }, getSecret(), refreshOptions);
   return { accessToken, refreshToken, sessionId, expiresIn: ACCESS_EXPIRES_IN };
 };
 
@@ -39,7 +40,7 @@ export const getBearerToken = (req: any) => {
   return header.slice('Bearer '.length);
 };
 
-export const requireAuth = (req: any, res: any, allowedRoles?: UserRole[]) => {
+export const requireAuth = async (req: any, res: any, allowedRoles?: UserRole[]) => {
   const token = getBearerToken(req);
   if (!token) {
     json(res, 401, { ok: false, message: 'Missing Bearer token' });
@@ -47,7 +48,7 @@ export const requireAuth = (req: any, res: any, allowedRoles?: UserRole[]) => {
   }
   try {
     const claims = verifyToken(token, 'access');
-    const user = findUserById(claims.sub);
+    const user = await findUserById(claims.sub);
     if (!user || user.isSuspended) {
       json(res, 401, { ok: false, message: 'User not found or suspended' });
       return null;

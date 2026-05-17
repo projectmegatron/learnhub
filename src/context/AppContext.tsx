@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useMemo, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { AuthSession, Course, DemoAccount, RecordedAsset, SecurityLog, Submission, User, UserRole } from '../types';
 import { mockCourses, mockCurrentUser, mockSecurityLogs, mockStudioAssets, mockSubmissions } from '../data/mockData';
-import { authApi } from '../services/apiClient';
+import { authApi, lmsApi } from '../services/apiClient';
 import confetti from 'canvas-confetti';
 
 interface AppContextType {
@@ -159,11 +159,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [submissions, setSubmissions] = useState<Submission[]>(mockSubmissions);
   const [securityLogs, setSecurityLogs] = useState<SecurityLog[]>(mockSecurityLogs);
   const [studioAssets, setStudioAssets] = useState<RecordedAsset[]>(mockStudioAssets);
+  const [remoteUser, setRemoteUser] = useState<User | null>(null);
+
+  const toAppUser = (apiUser: Partial<User> & { id: string; role: UserRole }): User => ({
+    ...guestUser,
+    id: apiUser.id,
+    name: apiUser.name || guestUser.name,
+    email: apiUser.email || guestUser.email,
+    phone: apiUser.phone || '',
+    role: apiUser.role,
+    avatar: apiUser.avatar || guestUser.avatar,
+    permissions: apiUser.permissions || [],
+    enrolledCourseIds: apiUser.enrolledCourseIds || [],
+    completedLessonIds: apiUser.completedLessonIds || [],
+    passedQuizIds: apiUser.passedQuizIds || [],
+    passedModuleIds: apiUser.passedModuleIds || [],
+    lastLoginAt: apiUser.lastLoginAt,
+    isSuspended: apiUser.isSuspended,
+  });
+
+  useEffect(() => {
+    if (authSession.status !== 'authenticated' || !authSession.accessToken) return;
+    authApi.me()
+      .then((response) => {
+        if (response.ok && response.user) setRemoteUser(toAppUser(response.user));
+      })
+      .catch(() => {
+        // Keep local state if API is temporarily unreachable.
+      });
+  }, [authSession.status, authSession.accessToken]);
 
   const user = useMemo(() => {
     if (authSession.status !== 'authenticated' || !authSession.userId) return guestUser;
-    return demoUsers.find((u) => u.id === authSession.userId) || guestUser;
-  }, [authSession]);
+    return remoteUser || demoUsers.find((u) => u.id === authSession.userId) || guestUser;
+  }, [authSession, remoteUser]);
 
   const isAuthenticated = authSession.status === 'authenticated';
 
@@ -181,7 +210,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await login(account.email, account.password);
   };
 
-  const persistJwtSession = (apiUser: { id: string; role: UserRole }, accessToken?: string, refreshToken?: string, sessionId?: string) => {
+  const persistJwtSession = (apiUser: Partial<User> & { id: string; role: UserRole }, accessToken?: string, refreshToken?: string, sessionId?: string) => {
+    setRemoteUser(toAppUser(apiUser));
     const now = new Date();
     persistSession({
       status: 'authenticated',
@@ -205,7 +235,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const response = await authApi.login(normalizedEmail, password);
       if (response.ok && response.user) {
-        persistJwtSession({ id: response.user.id, role: response.user.role }, response.accessToken, response.refreshToken, response.sessionId);
+        persistJwtSession(response.user, response.accessToken, response.refreshToken, response.sessionId);
         return { ok: true, message: `JWT login successful as ${response.user.role}` };
       }
       return { ok: false, message: response.message || 'Login failed' };
@@ -220,6 +250,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
+    setRemoteUser(null);
     persistSession(defaultSession);
     setCurrentPage('home');
   };
@@ -240,9 +271,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentPage('auth');
       return;
     }
+    lmsApi.enroll(courseId, { method: 'manual_bkash' }).catch(() => null);
     if (!user.enrolledCourseIds.includes(courseId)) {
+      const nextEnrolled = [...user.enrolledCourseIds, courseId];
+      setRemoteUser({ ...user, enrolledCourseIds: nextEnrolled });
       demoUsers.forEach((u) => {
-        if (u.id === user.id) u.enrolledCourseIds = [...u.enrolledCourseIds, courseId];
+        if (u.id === user.id) u.enrolledCourseIds = nextEnrolled;
       });
       setAuthSession((prev) => ({ ...prev }));
       triggerConfetti();
@@ -276,6 +310,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       submittedAt: new Date().toISOString(),
       status: 'pending',
     };
+    lmsApi.submitAssignment({ courseId: sub.courseId, moduleId: sub.moduleId, answerText: sub.textAnswer, fileUrls: sub.fileUrl ? [sub.fileUrl] : [] }).catch(() => null);
     setSubmissions((prev) => [newSubmission, ...prev]);
   };
 
@@ -287,6 +322,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     resubmit: boolean
   ) => {
     if (user.role !== 'teacher') return;
+    lmsApi.gradeSubmission({ submissionId: id, score, feedback, resubmit }).catch(() => null);
     setSubmissions((prev) =>
       prev.map((sub) =>
         sub.id === id
@@ -328,6 +364,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createCourse = (newCourse: Course) => {
     if (user.role !== 'teacher') return;
+    lmsApi.createCourse({
+      title: newCourse.title,
+      banglaTitle: newCourse.banglaTitle,
+      category: newCourse.category,
+      price: newCourse.price,
+      freePreviewModuleCount: newCourse.freePreviewModuleCount || 1,
+      freePreviewLessonCount: newCourse.freePreviewLessonCount || 3,
+    }).catch(() => null);
     setCourses((prev) => [newCourse, ...prev]);
     triggerConfetti();
   };
