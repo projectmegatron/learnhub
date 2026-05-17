@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ShieldCheck, Users, DollarSign, Activity, AlertOctagon, CheckCircle2, Search, XCircle, RefreshCw, Key, ShieldAlert, Bot } from 'lucide-react';
 import { AIAgentCenter } from '../components/AIAgentCenter';
+import { RoleJourney } from '../components/RoleJourney';
 
 export const AdminDashboard: React.FC = () => {
   const { securityLogs, courses } = useApp();
@@ -35,6 +36,7 @@ export const AdminDashboard: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10 text-left">
+      <RoleJourney role="admin" />
       
       {/* Header Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-rose-950/40 to-slate-900 border border-rose-500/30 rounded-3xl p-8 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-2xl">

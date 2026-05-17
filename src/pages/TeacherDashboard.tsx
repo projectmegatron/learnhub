@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Video, PlusCircle, Clock, FileText, Sparkles, DollarSign, Users, Star, Mic, Camera, Monitor, UploadCloud, Scissors, PenTool } from 'lucide-react';
 import { Course } from '../types';
 import { AIAgentCenter } from '../components/AIAgentCenter';
+import { RoleJourney } from '../components/RoleJourney';
 
 export const TeacherDashboard: React.FC = () => {
   const { user, submissions, gradeSubmission, addStudioAsset, studioAssets, createCourse } = useApp();
@@ -190,6 +191,7 @@ export const TeacherDashboard: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10 text-left">
+      <RoleJourney role="teacher" />
       
       {/* Header Banner */}
       <div className="bg-gradient-to-r from-purple-950 via-slate-900 to-slate-900 border border-purple-500/30 rounded-3xl p-8 flex flex-col sm:flex-row items-center justify-between gap-6 shadow-2xl">

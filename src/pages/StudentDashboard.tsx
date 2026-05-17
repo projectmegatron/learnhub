@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Play, Sparkles, Award, FileText, Clock, ArrowRight, ShieldCheck } from 'lucide-react';
 import { CertificateModal } from '../components/CertificateModal';
+import { RoleJourney } from '../components/RoleJourney';
 
 export const StudentDashboard: React.FC = () => {
   const { user, courses, setCurrentPage, setSelectedCourse, setSelectedLessonId, submissions } = useApp();
@@ -20,6 +21,7 @@ export const StudentDashboard: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10 text-left">
+      <RoleJourney role="student" />
       
       {/* Header Banner */}
       <div className="bg-gradient-to-r from-indigo-950 via-slate-900 to-slate-900 border border-slate-800 rounded-3xl p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-2xl">

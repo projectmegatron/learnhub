@@ -1,11 +1,19 @@
-import React, { createContext, useContext, useState } from 'react';
-import { Course, SecurityLog, Submission, User, UserRole, RecordedAsset } from '../types';
+import React, { createContext, useContext, useMemo, useState } from 'react';
+import { AuthSession, Course, DemoAccount, RecordedAsset, SecurityLog, Submission, User, UserRole } from '../types';
 import { mockCourses, mockCurrentUser, mockSecurityLogs, mockStudioAssets, mockSubmissions } from '../data/mockData';
 import confetti from 'canvas-confetti';
 
 interface AppContextType {
   user: User;
+  users: User[];
+  authSession: AuthSession;
+  demoAccounts: DemoAccount[];
+  isAuthenticated: boolean;
+  login: (email: string, password: string) => { ok: boolean; message: string };
+  loginAsDemo: (role: UserRole) => void;
+  logout: () => void;
   setUserRole: (role: UserRole) => void;
+  canAccessPage: (page: string, role?: UserRole | null) => boolean;
   lang: 'en' | 'bn';
   setLang: (lang: 'en' | 'bn') => void;
   currentPage: string;
@@ -29,47 +37,213 @@ interface AppContextType {
   triggerConfetti: () => void;
 }
 
+const guestUser: User = {
+  id: 'guest',
+  name: 'Guest Visitor',
+  email: 'guest@learnhub.local',
+  phone: '+880 0000-000000',
+  role: 'student',
+  avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+  enrolledCourseIds: [],
+  wishlistCourseIds: [],
+  completedLessonIds: [],
+  passedQuizIds: [],
+  passedModuleIds: [],
+  ipAddress: 'Demo IP',
+  deviceInfo: 'Guest Browser',
+  activeSessionsCount: 0,
+  permissions: ['browse_courses', 'view_free_preview'],
+};
+
+const demoAccounts: DemoAccount[] = [
+  {
+    role: 'student',
+    email: 'student@learnhub.test',
+    password: 'demo123',
+    label: 'Student Demo',
+    description: 'কোর্স দেখা, ফ্রি মডিউল, MCQ, written submission ও certificate journey পরীক্ষা করুন।',
+  },
+  {
+    role: 'teacher',
+    email: 'teacher@learnhub.test',
+    password: 'demo123',
+    label: 'Teacher Demo',
+    description: 'Course builder, teacher studio, AI agents, submission marking এবং video workflow দেখুন।',
+  },
+  {
+    role: 'admin',
+    email: 'admin@learnhub.test',
+    password: 'demo123',
+    label: 'Admin Demo',
+    description: 'RBAC, course approval, fraud/copyright alert, payment review এবং platform command center দেখুন।',
+  },
+];
+
+const demoUsers: User[] = [
+  {
+    ...mockCurrentUser,
+    role: 'student',
+    permissions: ['browse_courses', 'view_free_preview', 'enroll_course', 'watch_paid_video', 'take_quiz', 'submit_assignment', 'view_certificate'],
+    lastLoginAt: 'Today',
+  },
+  {
+    ...mockCurrentUser,
+    id: 'teacher-101',
+    name: 'Adv. Md. Rahman',
+    email: 'teacher@learnhub.test',
+    phone: '+880 1812-555777',
+    role: 'teacher',
+    avatar: 'https://images.unsplash.com/photo-1560250097-0b93528c311a?w=150&auto=format&fit=crop&q=80',
+    enrolledCourseIds: ['course-law-1'],
+    completedLessonIds: [],
+    permissions: ['create_course', 'record_video', 'edit_video', 'build_quiz', 'grade_submission', 'use_teacher_ai'],
+    lastLoginAt: 'Today',
+  },
+  {
+    ...mockCurrentUser,
+    id: 'admin-101',
+    name: 'LearnHub Admin',
+    email: 'admin@learnhub.test',
+    phone: '+880 1911-111222',
+    role: 'admin',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80',
+    enrolledCourseIds: [],
+    completedLessonIds: [],
+    permissions: ['manage_users', 'approve_courses', 'verify_payments', 'view_security_logs', 'manage_ai_agents', 'handle_copyright_alerts'],
+    lastLoginAt: 'Today',
+  },
+];
+
+const pageAccess: Record<string, UserRole[]> = {
+  'student-dashboard': ['student'],
+  'learning-page': ['student'],
+  'teacher-dashboard': ['teacher'],
+  'teacher-studio': ['teacher'],
+  'admin-dashboard': ['admin'],
+  'security-logs': ['admin'],
+};
+
+const defaultSession: AuthSession = {
+  status: 'guest',
+  userId: null,
+  role: null,
+  loginAt: null,
+  expiresAt: null,
+};
+
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+const getInitialSession = (): AuthSession => {
+  try {
+    const saved = window.localStorage.getItem('learnhub_auth_session');
+    if (!saved) return defaultSession;
+    const parsed = JSON.parse(saved) as AuthSession;
+    if (!parsed.userId || !parsed.role || parsed.status !== 'authenticated') return defaultSession;
+    return parsed;
+  } catch {
+    return defaultSession;
+  }
+};
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User>(mockCurrentUser);
-  const [lang, setLang] = useState<'en' | 'bn'>('en');
+  const [authSession, setAuthSession] = useState<AuthSession>(getInitialSession);
+  const [lang, setLang] = useState<'en' | 'bn'>('bn');
   const [currentPage, setCurrentPage] = useState<string>('home');
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(mockCourses[0]);
-  const [selectedLessonId, setSelectedLessonId] = useState<string | null>('lesson-1');
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>('law-lesson-1');
   const [courses, setCourses] = useState<Course[]>(mockCourses);
   const [submissions, setSubmissions] = useState<Submission[]>(mockSubmissions);
   const [securityLogs, setSecurityLogs] = useState<SecurityLog[]>(mockSecurityLogs);
   const [studioAssets, setStudioAssets] = useState<RecordedAsset[]>(mockStudioAssets);
 
-  const setUserRole = (role: UserRole) => {
-    setUser((prev) => ({ ...prev, role }));
+  const user = useMemo(() => {
+    if (authSession.status !== 'authenticated' || !authSession.userId) return guestUser;
+    return demoUsers.find((u) => u.id === authSession.userId) || guestUser;
+  }, [authSession]);
+
+  const isAuthenticated = authSession.status === 'authenticated';
+
+  const persistSession = (nextSession: AuthSession) => {
+    setAuthSession(nextSession);
+    try {
+      window.localStorage.setItem('learnhub_auth_session', JSON.stringify(nextSession));
+    } catch {
+      // localStorage may be unavailable in private browsing; keep state in memory.
+    }
+  };
+
+  const loginAsDemo = (role: UserRole) => {
+    const demoUser = demoUsers.find((u) => u.role === role) || demoUsers[0];
+    const now = new Date();
+    persistSession({
+      status: 'authenticated',
+      userId: demoUser.id,
+      role,
+      loginAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + 1000 * 60 * 60 * 8).toISOString(),
+    });
     if (role === 'student') setCurrentPage('student-dashboard');
-    else if (role === 'teacher') setCurrentPage('teacher-dashboard');
-    else if (role === 'admin') setCurrentPage('admin-dashboard');
+    if (role === 'teacher') setCurrentPage('teacher-dashboard');
+    if (role === 'admin') setCurrentPage('admin-dashboard');
+    triggerConfetti();
+  };
+
+  const login = (email: string, password: string) => {
+    const account = demoAccounts.find((acc) => acc.email.toLowerCase() === email.trim().toLowerCase() && acc.password === password);
+    if (!account) return { ok: false, message: 'Invalid demo credentials. Use demo123 or quick login buttons.' };
+    loginAsDemo(account.role);
+    return { ok: true, message: `Logged in as ${account.role}` };
+  };
+
+  const logout = () => {
+    persistSession(defaultSession);
+    setCurrentPage('home');
+  };
+
+  const setUserRole = (role: UserRole) => {
+    loginAsDemo(role);
+  };
+
+  const canAccessPage = (page: string, role: UserRole | null = authSession.role) => {
+    const allowedRoles = pageAccess[page];
+    if (!allowedRoles) return true;
+    if (!role) return false;
+    return allowedRoles.includes(role);
   };
 
   const enrollCourse = (courseId: string) => {
+    if (!isAuthenticated) {
+      setCurrentPage('auth');
+      return;
+    }
     if (!user.enrolledCourseIds.includes(courseId)) {
-      setUser((prev) => ({
-        ...prev,
-        enrolledCourseIds: [...prev.enrolledCourseIds, courseId],
-      }));
+      demoUsers.forEach((u) => {
+        if (u.id === user.id) u.enrolledCourseIds = [...u.enrolledCourseIds, courseId];
+      });
+      setAuthSession((prev) => ({ ...prev }));
       triggerConfetti();
     }
   };
 
   const completeLesson = (lessonId: string) => {
+    if (!isAuthenticated) {
+      setCurrentPage('auth');
+      return;
+    }
     if (!user.completedLessonIds.includes(lessonId)) {
-      setUser((prev) => ({
-        ...prev,
-        completedLessonIds: [...prev.completedLessonIds, lessonId],
-      }));
+      demoUsers.forEach((u) => {
+        if (u.id === user.id) u.completedLessonIds = [...u.completedLessonIds, lessonId];
+      });
+      setAuthSession((prev) => ({ ...prev }));
       triggerConfetti();
     }
   };
 
   const submitWrittenAnswer = (sub: Omit<Submission, 'id' | 'status' | 'submittedAt' | 'studentName' | 'studentAvatar'>) => {
+    if (!isAuthenticated || user.role !== 'student') {
+      setCurrentPage('auth');
+      return;
+    }
     const newSubmission: Submission = {
       ...sub,
       id: `sub-${Date.now()}`,
@@ -88,6 +262,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     feedback: string,
     resubmit: boolean
   ) => {
+    if (user.role !== 'teacher') return;
     setSubmissions((prev) =>
       prev.map((sub) =>
         sub.id === id
@@ -113,6 +288,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addStudioAsset = (asset: Omit<RecordedAsset, 'id' | 'createdAt'>) => {
+    if (user.role !== 'teacher') return;
     const newAsset: RecordedAsset = {
       ...asset,
       id: `rec-${Date.now()}`,
@@ -122,23 +298,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteStudioAsset = (id: string) => {
+    if (user.role !== 'teacher') return;
     setStudioAssets((prev) => prev.filter((a) => a.id !== id));
   };
 
   const createCourse = (newCourse: Course) => {
+    if (user.role !== 'teacher') return;
     setCourses((prev) => [newCourse, ...prev]);
     triggerConfetti();
   };
 
   const triggerConfetti = () => {
     try {
-      confetti({
-        particleCount: 100,
-        spread: 70,
-        origin: { y: 0.6 },
-      });
-    } catch (e) {
-      // fallback
+      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+    } catch {
+      // Canvas may be blocked in some browsers.
     }
   };
 
@@ -146,7 +320,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider
       value={{
         user,
+        users: demoUsers,
+        authSession,
+        demoAccounts,
+        isAuthenticated,
+        login,
+        loginAsDemo,
+        logout,
         setUserRole,
+        canAccessPage,
         lang,
         setLang,
         currentPage,

@@ -1,4 +1,5 @@
 export type UserRole = 'student' | 'teacher' | 'admin';
+export type AuthStatus = 'guest' | 'authenticated';
 
 export interface User {
   id: string;
@@ -15,6 +16,25 @@ export interface User {
   ipAddress: string;
   deviceInfo: string;
   activeSessionsCount: number;
+  permissions?: string[];
+  isSuspended?: boolean;
+  lastLoginAt?: string;
+}
+
+export interface AuthSession {
+  status: AuthStatus;
+  userId: string | null;
+  role: UserRole | null;
+  loginAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface DemoAccount {
+  role: UserRole;
+  email: string;
+  password: string;
+  label: string;
+  description: string;
 }
 
 export interface QuizOption {

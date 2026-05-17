@@ -9,14 +9,36 @@ import { StudentDashboard } from './pages/StudentDashboard';
 import { LearningPage } from './pages/LearningPage';
 import { TeacherDashboard } from './pages/TeacherDashboard';
 import { AdminDashboard } from './pages/AdminDashboard';
+import { AuthPage } from './pages/AuthPage';
+import { AccessDenied } from './pages/AccessDenied';
+import { UserRole } from './types';
+
+const pageRoleMap: Record<string, UserRole> = {
+  'student-dashboard': 'student',
+  'learning-page': 'student',
+  'teacher-dashboard': 'teacher',
+  'teacher-studio': 'teacher',
+  'admin-dashboard': 'admin',
+  'security-logs': 'admin',
+};
 
 const AppContent: React.FC = () => {
-  const { currentPage } = useApp();
+  const { currentPage, isAuthenticated, canAccessPage } = useApp();
 
   const renderPage = () => {
+    const requiredRole = pageRoleMap[currentPage];
+    if (requiredRole && !isAuthenticated) {
+      return <AuthPage intendedPage={currentPage} intendedRole={requiredRole} />;
+    }
+    if (requiredRole && !canAccessPage(currentPage)) {
+      return <AccessDenied page={currentPage} />;
+    }
+
     switch (currentPage) {
       case 'home':
         return <Home />;
+      case 'auth':
+        return <AuthPage />;
       case 'courses-bootcamp':
         return <CourseCatalog initialMode="bootcamp" />;
       case 'courses-market':
